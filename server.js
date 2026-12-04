@@ -15,7 +15,7 @@ app.use(cors());
 app.use(express.json({ limit: '100mb' }));
 
 // Configuration
-const ANDROID_JAR = path.join(__dirname, 'android.jar');
+const ANDROID_JAR = process.env.ANDROID_JAR || path.join(__dirname, 'android.jar');
 const KEYSTORE_PATH = path.join(__dirname, 'debug.keystore');
 const TEMP_DIR = path.join(__dirname, 'temp');
 const TOOLS_DIR = path.join(__dirname, 'tools');
@@ -77,6 +77,42 @@ async function downloadFile(url, destPath) {
     });
 }
 async function downloadAndroidJar() {
+    // Reuse an Android SDK already installed by the host/build image.
+    const sdkRoot = process.env.ANDROID_SDK_ROOT || process.env.ANDROID_HOME;
+    if (!sdkRoot) {
+        console.warn('ANDROID_SDK_ROOT/ANDROID_HOME is not configured.');
+        return false;
+    }
+
+    const platformsDir = path.join(sdkRoot, 'platforms');
+    if (!fs.existsSync(platformsDir)) return false;
+
+    const platformDirs = fs.readdirSync(platformsDir)
+        .filter(name => /^android-\\d+$/.test(name))
+        .sort((a, b) => parseInt(b.slice(8), 10) - parseInt(a.slice(8), 10));
+
+    for (const platform of platformDirs) {
+        const candidate = path.join(platformsDir, platform, 'android.jar');
+        if (fs.existsSync(candidate)) {
+            if (candidate !== ANDROID_JAR) fs.copyFileSync(candidate, ANDROID_JAR);
+            console.log(`Using Android SDK platform: ${platform}`);
+            break;
+        }
+    }
+
+    const buildToolsDir = path.join(sdkRoot, 'build-tools');
+    if (fs.existsSync(buildToolsDir)) {
+        const versions = fs.readdirSync(buildToolsDir).sort((a, b) =>
+            b.localeCompare(a, undefined, { numeric: true })
+        );
+        if (versions.length) {
+            const latestTools = path.join(buildToolsDir, versions[0]);
+            process.env.PATH = latestTools + path.delimiter + process.env.PATH;
+            console.log(`Using Android build-tools: ${versions[0]}`);
+        }
+    }
+
+    return fs.existsSync(ANDROID_JAR);
 }
 
 async function ensureDependencies() {
@@ -85,7 +121,7 @@ async function ensureDependencies() {
     console.log('═══════════════════════════════════════');
     
     if (!fs.existsSync(ANDROID_JAR)) {
-        console.log('⚠ android.jar not found. Downloading...');
+        console.log('⚠ android.jar not found. Checking configured Android SDK...');
         const success = await downloadAndroidJar();
         if (!success) {
             console.error('❌ Failed to download android.jar');
