@@ -12,5 +12,5 @@ services:
         value: 3000
     healthCheckPath: /health
     autoDeploy: true
-    repo: https://github.com/yourusername/android-builder
+    repo: https://github.com/samzthedesigner-hue/Android-builder
     branch: main
